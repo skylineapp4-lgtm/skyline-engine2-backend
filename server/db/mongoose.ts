@@ -1,4 +1,5 @@
 import mongoose from 'mongoose'
+mongoose.set('bufferCommands', false);
 
 const globalCache = globalThis as unknown as {
   __skylineMongoose?: {
