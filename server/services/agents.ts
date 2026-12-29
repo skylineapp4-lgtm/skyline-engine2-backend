@@ -130,7 +130,7 @@ export async function runAgent<T>(opts: {
         model,
         system: `${opts.system}\n\n${agent.instructions}`,
         user: opts.user,
-        temperature: opts.temperature ?? 0.2,
+        
         maxTokens: opts.maxTokens ?? agent.limits?.maxTokens ?? 1500,
         timeoutMs: opts.timeoutMs ?? agent.limits?.timeoutMs ?? 45000,
       })

@@ -80,7 +80,7 @@ export async function aiChat(opts: {
   const body: Record<string, unknown> = {
     model: opts.model,
     messages: opts.messages,
-    temperature: opts.temperature ?? 0.2,
+    
     max_completion_tokens: opts.maxTokens ?? 1500,
   }
   if (opts.jsonMode) body.response_format = { type: 'json_object' }
