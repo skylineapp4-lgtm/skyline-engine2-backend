@@ -445,7 +445,7 @@ export async function handleReplyJob(payload: { messageId: string }): Promise<{ 
     return { status: 'opted_out' }
   }
 
-  const thread = await Message.find({ conversationId: conversation._id }).sort({ createdAt: 1 }).slice(-12).lean()
+  const thread = (await Message.find({ conversationId: conversation._id }).sort({ createdAt: 1 }).lean()).slice(-12)
   const prompt = [
     `Customer: ${customer.name} <${customer.email}>`,
     `Free sample used: ${customer.sampleUsed ? 'yes' : 'no'}`,
@@ -621,7 +621,7 @@ export async function sendFollowUpJob(payload: { conversationId: string; kind: '
   if (payload.kind === 'post_delivery') {
     if (!settings.postDeliveryFollowUpEnabled) return { status: 'disabled' }
     if (conversation.followUpStopReason === 'opted_out' || conversation.status === 'closed') return { status: 'stopped' }
-    const thread = await Message.find({ conversationId: conversation._id }).sort({ createdAt: 1 }).slice(-8).lean()
+    const thread = (await Message.find({ conversationId: conversation._id }).sort({ createdAt: 1 }).lean()).slice(-8)
     const draft = await runAgent({
       agentKey: 'conversation',
       taskType: 'conversation.post_delivery',
@@ -665,7 +665,7 @@ export async function sendFollowUpJob(payload: { conversationId: string; kind: '
     return { status: 'too_soon' }
   }
 
-  const thread = await Message.find({ conversationId: conversation._id }).sort({ createdAt: 1 }).slice(-8).lean()
+  const thread = (await Message.find({ conversationId: conversation._id }).sort({ createdAt: 1 }).lean()).slice(-8)
   const draft = await runAgent({
     agentKey: 'conversation',
     taskType: 'conversation.followup',
