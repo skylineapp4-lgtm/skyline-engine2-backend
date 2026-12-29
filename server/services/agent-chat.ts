@@ -110,7 +110,6 @@ export async function sendAgentChat(ctx: AuthContext, agentKey: string, message:
         { role: 'system', content: system },
         { role: 'user', content: text },
       ],
-      temperature: 0.3,
       maxTokens: 900,
       timeoutMs: 40_000,
     })
@@ -192,7 +191,6 @@ export async function runAgentTaskJob(payload: { taskId: string }): Promise<{ st
             content: `Task description: ${task.description || task.title}\n\nLive snapshot:\n${await buildCeoSnapshotText()}`,
           },
         ],
-        temperature: 0.2,
         maxTokens: 500,
         timeoutMs: 40_000,
       })
