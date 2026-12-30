@@ -50,8 +50,10 @@ export async function initializeOrderPayment(
 
   const seq = (await PaymentAttempt.countDocuments({ orderId: order._id })) + 1
   const reference = `SKY-${order.orderNumber}-${seq}`
-  const amountMinor = order.packageSnapshot.amountMinor
-  const currency = order.packageSnapshot.currency
+  const fxRate = Number(process.env.PAYSTACK_NGN_PER_USD || 0)
+  const chargeInNgn = fxRate > 0 && order.packageSnapshot.currency === 'USD'
+  const amountMinor = chargeInNgn ? Math.round(order.packageSnapshot.amountMinor * fxRate) : order.packageSnapshot.amountMinor
+  const currency = chargeInNgn ? 'NGN' : order.packageSnapshot.currency
   if (!Number.isInteger(amountMinor) || amountMinor < 0) throw new ConflictError('Order amount is invalid')
 
   const init = await paystackInitialize({
