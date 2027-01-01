@@ -1,5 +1,6 @@
 import { Order, Prospect, SupportCase, SystemSetting } from '../models'
 import { ConfigError, ConflictError, JobRetryError } from '../core/errors'
+import { contactReadiness } from '../core/contacts'
 import { getEnv } from '../config/env'
 import { registerJobHandler, enqueue, onJobDead } from '../services/jobs'
 import { setEventDispatcher, dispatchEventRecord } from '../services/events'
@@ -137,7 +138,7 @@ registerJobHandler('conversation.outreach', async (payload) => {
   const prospect: any = await Prospect.findById(payload.prospectId).lean()
   if (!prospect) return { skipped: true }
   if (!['qualified', 'ready_for_conversation'].includes(prospect.qualificationStatus)) return { skipped: true }
-  if (!prospect.contactEmail) return { skipped: true }
+  if (!contactReadiness(prospect).ready) return { skipped: true }
   try {
     const result = await startProspectOutreach(String(payload.prospectId), { trigger: 'event' })
     return { result }

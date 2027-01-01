@@ -104,6 +104,37 @@ Point the frontend's `BACKEND_URL` at `http://localhost:8080`.
 - The worker writes a periodic heartbeat; if it isn't running, the frontend's Settings → System page
   reports that background jobs are paused.
 
+## Prospecting & contact discovery
+
+A prospecting run has two grounded phases:
+
+1. **Company discovery** — SearXNG finds candidate company websites; the Prospecting Agent
+   extracts companies only from retrieved sources, with verbatim evidence.
+2. **Contact discovery** — for each candidate the backend crawls that company's *own* website
+   (homepage plus contact, imprint/legal, about/team and location pages) and reads:
+   - a named contact person and their role,
+   - a verified work email (company domain or free-mail published on the site),
+   - a phone number (normalised to E.164 using the company country / target geographies),
+   - WhatsApp / mobile numbers when the site lists WhatsApp or a `wa.me` link.
+
+Rules enforced in `server/core/contacts.ts`, `server/integrations/webpage.ts` and
+`server/services/prospect-contacts.ts`:
+
+- No third-party sources and no external lookup services are used for contact data.
+- Every email, phone and WhatsApp number must appear verbatim on the crawled pages (emails may
+  also be written as `name [at] domain [dot] tld`) and pass format validation; fax numbers are ignored.
+- Model-extracted contacts survive only when the evidence quote is verbatim on a company page and
+  mentions the person. Guessed emails, phone numbers, people or roles are dropped.
+- A prospect becomes `ready_for_conversation` (and may enter outreach) only with all four:
+  verified work email, phone number, named contact person and role. Missing pieces stay visible
+  in `missingFields` and can be added manually via `POST /prospects/:id/contact`.
+- Contact enrichment is bounded (3 crawls in parallel, at most 12 model calls per run, 4 minute
+  deadline) so a run fits inside the 5 minute job lease.
+
+New prospect fields: `contactName`, `contactRole`, `contactPhone` (E.164), `contactPhoneRaw`,
+`contactPhoneSource`, `contactPhoneType`, `contactEmailKind`, `whatsappNumber`, `whatsappSource`,
+`contacts[]` (all validated contacts with source URL + evidence) and `pagesCrawled[]`.
+
 ## Checks
 
 ```bash

@@ -4,6 +4,7 @@ import { getEnv } from '../config/env'
 import { can } from '../core/permissions'
 import { ConflictError, ConfigError, ForbiddenError, NotFoundError, ValidationError } from '../core/errors'
 import { detectOptOut, normalizeEmail } from '../core/communication'
+import { contactReadiness, requirementLabels } from '../core/contacts'
 import { formatMoney } from '../../lib/money'
 import { runAgent, getAgentByKey, agentHealth } from './agents'
 import { audit } from './audit'
@@ -190,6 +191,12 @@ export async function startProspectOutreach(
   if (!['qualified', 'ready_for_conversation'].includes(prospect.qualificationStatus)) {
     throw new ConflictError(`Prospect is "${prospect.qualificationStatus}" and cannot be contacted`)
   }
+  const readiness = contactReadiness(prospect)
+  if (!readiness.ready) {
+    throw new ConflictError(
+      `Outreach needs a complete contact profile from the company website. Missing: ${requirementLabels(readiness.missing)}.`,
+    )
+  }
   const email = normalizeEmail(prospect.contactEmail)
   if (!email) throw new ConflictError('This prospect has no verified contact email. Add a verified contact email first.')
   if (await isSuppressed(email)) {
@@ -214,6 +221,7 @@ export async function startProspectOutreach(
     {
       $setOnInsert: {
         name: prospect.companyName,
+        contactName: prospect.contactName ?? null,
         email,
         domain: prospect.domain,
         country: prospect.country ?? null,
@@ -230,7 +238,7 @@ export async function startProspectOutreach(
     prospectId: prospect._id,
     subject: `Quick question about ${prospect.companyName}`,
     participantEmail: email,
-    participantName: customer.contactName ?? '',
+    participantName: customer.contactName ?? prospect.contactName ?? '',
     status: 'open',
     createdBy: 'conversation',
   })
@@ -246,13 +254,15 @@ export async function startProspectOutreach(
       `Industry: ${prospect.industry ?? 'unknown'} | Location: ${[prospect.city, prospect.country].filter(Boolean).join(', ') || 'unknown'}`,
       `Description: ${prospect.description ?? 'unknown'}`,
       `Fit reason: ${prospect.fitReason ?? 'unknown'}`,
+      `Contact person: ${prospect.contactName ?? 'unknown'}${prospect.contactRole ? ` (${prospect.contactRole})` : ''}`,
+      `Phone: ${prospect.contactPhone ?? 'unknown'}${prospect.whatsappNumber ? ` | WhatsApp: ${prospect.whatsappNumber}` : ''}`,
       `Evidence from public sources:\n${evidenceLines || '(none)'}`,
       '',
       'Active policies:',
       await getActivePolicyText(),
       '',
       'Write the first-touch email now (JSON: {"subject": string, "body": string}).',
-      'Requirements: subject under 70 characters and specific to the company; body under 130 words; reference only the evidence above; explain that Skyline AI prepares evidence-based company research reports; offer a free sample report covering 10 real companies; ask one simple qualifying question; finish with a one-line opt-out sentence.',
+      'Requirements: subject under 70 characters and specific to the company; body under 130 words; address the named contact person by name when one is given; reference only the evidence above; explain that Skyline AI prepares evidence-based company research reports; offer a free sample report covering 10 real companies; ask one simple qualifying question; finish with a one-line opt-out sentence.',
     ].join('\n')
     const draft = await runAgent({
       agentKey: 'conversation',

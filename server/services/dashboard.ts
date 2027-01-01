@@ -76,7 +76,7 @@ export async function getCeoDashboard() {
     Payment.find({}).sort({ verifiedAt: -1 }).limit(5).lean(),
     SystemSetting.findOne({ key: 'workerHeartbeat' }).lean(),
     getSetting('aiOperationsPaused'),
-    Prospect.countDocuments({ qualificationStatus: 'qualified', contactEmail: null }),
+    Prospect.countDocuments({ qualificationStatus: 'qualified' }),
   ])
 
   const orderCounts = countMap(orderAgg as any[])
@@ -291,7 +291,7 @@ export async function buildCeoSnapshotText(): Promise<string> {
   const d = await getCeoDashboard()
   const lines: string[] = [
     `Mode: ${d.mode}. AI paused: ${d.aiOperationsPaused ? 'yes' : 'no'}. Worker last seen: ${d.workerHeartbeat ? new Date(d.workerHeartbeat).toISOString() : 'never'}.`,
-    `Customers: ${d.metrics.customers}. Prospects qualified: ${d.metrics.prospectsQualified} (contacted/responded: ${d.metrics.prospectsContacted}, need contact email: ${d.metrics.prospectsNeedingContact}).`,
+    `Customers: ${d.metrics.customers}. Prospects qualified: ${d.metrics.prospectsQualified} (contacted/responded: ${d.metrics.prospectsContacted}, need contact details: ${d.metrics.prospectsNeedingContact}).`,
     `Orders: total pipeline ${JSON.stringify(d.pipeline.orders)}. Active: ${d.metrics.activeOrders}. Delivered: ${d.metrics.deliveredOrders}. Pending payment: ${d.metrics.pendingPaymentOrders}.`,
     `Payments verified: ${d.metrics.paymentsByCurrency.map((p: any) => `${p.currency} ${(p.totalMinor / 100).toFixed(2)} (${p.count})`).join(', ') || 'none yet'}. Open payment attempts: ${d.metrics.openPaymentAttempts}.`,
     `Support: open ${d.metrics.openCases}, unassigned ${d.metrics.unassignedCases}, by status ${JSON.stringify(d.pipeline.cases)}.`,

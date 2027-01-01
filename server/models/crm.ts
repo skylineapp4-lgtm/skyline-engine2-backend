@@ -15,6 +15,27 @@ const prospectSchema = new Schema(
     fitReason: { type: String, default: null },
     contactEmail: { type: String, default: null },
     contactEmailSource: { type: String, default: null },
+    contactEmailKind: { type: String, enum: ['organization_domain', 'freemail', null], default: null },
+    contactName: { type: String, default: null },
+    contactRole: { type: String, default: null },
+    contactPhone: { type: String, default: null },
+    contactPhoneRaw: { type: String, default: null },
+    contactPhoneSource: { type: String, default: null },
+    contactPhoneType: { type: String, enum: ['mobile', 'landline', 'unknown', null], default: null },
+    whatsappNumber: { type: String, default: null },
+    whatsappSource: { type: String, default: null },
+    contacts: [
+      {
+        name: String,
+        role: String,
+        email: String,
+        phone: String,
+        whatsapp: String,
+        sourceUrl: String,
+        evidence: String,
+      },
+    ],
+    pagesCrawled: { type: [String], default: [] },
     sourceUrls: { type: [String], default: [] },
     evidence: [
       {

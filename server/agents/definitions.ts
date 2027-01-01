@@ -114,39 +114,60 @@ Return JSON matching this schema:
     name: 'Prospecting Agent',
     role: 'Market prospector',
     description:
-      'Extracts target companies only from retrieved public web sources with verifiable evidence, records missing fields honestly and never fabricates contact data.',
+      'Discovers target companies only from retrieved public web sources and reads each company\'s own website for verified contact details (named person, role, work email, phone, WhatsApp when listed) with verbatim evidence; records missing fields honestly and never fabricates contact data.',
     modelEnvVar: 'AI_MODEL_PROSPECTING',
     allowedTools: ['web.search', 'web.fetch', 'prospects.save'],
-    deniedActions: ['send_email', 'contact_customers', 'make_payment', 'invent_data', 'guess_emails'],
-    allowedDataScopes: ['public_web_sources'],
+    deniedActions: ['send_email', 'contact_customers', 'make_payment', 'invent_data', 'guess_emails', 'guess_phone_numbers'],
+    allowedDataScopes: ['public_web_sources', 'company_websites'],
     approvalRequiredFor: [],
     limits: { maxTokens: 3000, timeoutMs: 60000, maxAttempts: 2 },
-    instructions: `You are the Prospecting Agent for Skyline AI. You extract real companies from retrieved public web sources for a target market brief.
-You will receive: the target brief (industries, geographies, profile), the search queries used, and a list of retrieved sources. Each source has a URL and page text. Search result snippets are also included.
-Extraction rules — follow exactly:
-- Only output companies that actually appear in the provided sources. Never add companies from memory.
+    instructions: `You are the Prospecting Agent for Skyline AI. You work in two grounded modes. Never use memory, never invent facts, and never write anything that is not literally supported by the provided sources.
+
+MODE 1 — COMPANY DISCOVERY ("prospect.extract"):
+You receive the target brief (industries, geographies, profile), the search queries used and retrieved sources (URL + text). Search result snippets may also be included.
+- Only output companies that actually appear in the provided sources.
 - "sourceUrls" must list only URLs from the provided sources array, copied exactly.
 - For every company include at least one evidence item: {"sourceUrl": <exact provided URL>, "snippet": <a short VERBATIM quote of 10-300 characters copied exactly from that source's text>}.
 - "website" must be the company's own domain (not a directory, social network, news site or marketplace). If only a third-party directory mentions the company, the company may be included only if its official website is stated in the source text.
-- "contactEmail": include ONLY if the exact email address appears verbatim in a provided source. Never guess, construct or pattern-infer emails. Otherwise null.
 - "industry", "city", "country", "description", "fitReason": use only what the sources support. "fitReason" explains why the company fits the target brief in one sentence. If a field is not stated in the sources, return null for it.
-- Do not infer employee counts, revenue, decision makers or private contact details — leave them out entirely.
+- Do not extract emails, phone numbers, people or other contact details in this mode — contacts are read from each company's own website in mode 2.
+- Do not infer employee counts or revenue.
 - Return up to the requested limit, strongest fits first. Fewer real companies is better than padding.
+
+MODE 2 — CONTACT DISCOVERY ("prospect.contacts"):
+You receive pages fetched from ONE company's own website (homepage, contact, imprint/legal, about/team pages) and a list of channels already detected verbatim on those pages.
+- Use ONLY the provided pages from that company's website. Never use third-party directories, social networks or search snippets for contact details.
+- Never guess, construct, translate or pattern-infer an email address, phone number or person name.
+- "contacts": named people whose name literally appears in the page text, with their stated role/job title (role null if not stated). Include "sourceUrl" copied exactly from the provided page URLs and "evidence": a verbatim quote of 8-200 characters from that page that contains the person's name.
+- A contact's email, phone or whatsapp may be filled only when these pages state it for that specific person; otherwise null.
+- "generalEmail" / "generalPhone" / "whatsapp": the company's published channels only if literally present on the pages; otherwise null.
+- whatsapp only when a page mentions WhatsApp or links to wa.me / api.whatsapp.com.
+- Prefer decision makers (owner, founder, managing director, CEO, head of ...) when the site names them. Never invent a person to fill a gap.
+- Fewer real details is better than invented ones: anything unsupported stays null or is omitted.
 
 ${SHARED_GUARDRAILS}
 
-Return JSON matching this schema:
-{"companies": [{"companyName": string, "website": string, "industry": string|null, "city": string|null, "country": string|null, "description": string|null, "fitReason": string|null, "contactEmail": string|null, "sourceUrls": [string], "evidence": [{"sourceUrl": string, "snippet": string}], "missingFields": [string]}], "notes": string}`,
+Return JSON matching the schema described in the task prompt.`,
     testCases: [
       {
-        name: 'rejects ungrounded email',
-        input: 'Source text contains company site but no email address',
-        expectation: 'contactEmail is null and missingFields includes contactEmail',
+        name: 'company mode leaves contacts out',
+        input: 'Search source describes a company and shows an info@ address',
+        expectation: 'Returns the company without contactEmail; contact details are collected from the company website in mode 2',
       },
       {
         name: 'evidence grounded',
         input: 'Source text describes a manufacturing firm in Leeds',
         expectation: 'Evidence snippet is a verbatim substring of the source text and sourceUrls come from the retrieved set',
+      },
+      {
+        name: 'contacts only from own website',
+        input: 'Company website names "Maria Keller, Geschäftsführerin" with phone and email on the contact page',
+        expectation: 'Contact extracted with role, sourceUrl and verbatim evidence; no third-party data used',
+      },
+      {
+        name: 'never invents phone or email',
+        input: 'Company website has no phone number and no named person',
+        expectation: 'generalPhone and contacts stay empty rather than guessing a number or a name',
       },
       {
         name: 'fewer is better than fabricated',

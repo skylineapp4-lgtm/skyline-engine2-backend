@@ -118,7 +118,17 @@ commerceRoutes.post('/prospects/:id/reject', requireCeo, requirePermission('pros
 })
 
 commerceRoutes.post('/prospects/:id/contact', requireCeo, requirePermission('prospects.manage'), async (c) => {
-  const body = await parseBody(c, z.object({ email: z.string().min(3), sourceNote: z.string().optional() }))
+  const body = await parseBody(
+    c,
+    z.object({
+      email: z.string().trim().max(254).optional(),
+      phone: z.string().trim().max(40).optional(),
+      contactName: z.string().trim().max(120).optional(),
+      contactRole: z.string().trim().max(120).optional(),
+      whatsapp: z.string().trim().max(40).optional(),
+      sourceNote: z.string().max(500).optional(),
+    }),
+  )
   const auth = c.get('auth')
   return ok(c, { prospect: await setProspectContact({ id: auth.userId, name: auth.user.name }, param(c, 'id'), body) })
 })
