@@ -173,7 +173,7 @@ export async function runProspecting(input: { target?: Partial<TargetMarket> | n
     }
   }
 
-  const sources = await fetchSources(searchResults, 10)
+  const sources = await fetchSources(searchResults, 20)
   if (sources.length === 0) throw new ConfigError('No pages could be retrieved for extraction')
 
   const sourceBlock = sources
