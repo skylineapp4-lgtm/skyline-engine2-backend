@@ -300,7 +300,7 @@ export async function startProspectOutreach(
       relatedId: String(prospect._id),
       maxTokens: 4096,
     })
-    let body = draft.data.body.trim() || draft.data.reply.trim()
+    let body = (draft.data.body || draft.data.reply || '').trim()
     if (!body) throw new ConfigError('The Conversation Agent returned an empty outreach email')
     if (!/unsubscribe|opt[- ]out/i.test(body)) body = `${body}\n\n${OPT_OUT_FOOTER}`
     const subject = draft.data.subject.trim() || conversation.subject
@@ -763,7 +763,7 @@ export async function sendFollowUpJob(payload: { conversationId: string; kind: '
     const draft = await runAgent({
       agentKey: 'conversation',
       taskType: 'conversation.post_delivery',
-      system: 'You write short, honest post-delivery follow-up emails for Skyline AI. Return JSON only.',
+      system: 'You write short, honest post-delivery follow-up emails for Skyline AI. Return JSON only as {"body": "..."}.',
       user: [
         `Customer: ${customer.name} <${customer.email}>`,
         'The customer recently received their completed research report.',
@@ -780,7 +780,7 @@ export async function sendFollowUpJob(payload: { conversationId: string; kind: '
       relatedId: String(conversation._id),
       maxTokens: 600,
     })
-    const body = draft.data.body.trim() || draft.data.reply.trim()
+    const body = (draft.data.body || draft.data.reply || '').trim()
     if (!body) return { status: 'empty_draft' }
     const sent = await sendOutboundMessage({ conversation, bodyText: body, purpose: 'post_delivery_followup', agentKey: 'conversation' })
     return { status: sent.status }
@@ -807,7 +807,7 @@ export async function sendFollowUpJob(payload: { conversationId: string; kind: '
   const draft = await runAgent({
     agentKey: 'conversation',
     taskType: 'conversation.followup',
-    system: 'You write short, polite follow-up emails for Skyline AI. Never pressure the recipient. Return JSON only.',
+    system: 'You write short, polite follow-up emails for Skyline AI. Never pressure the recipient. Return JSON only as {"body": "..."}.',
     user: [
       `Customer: ${customer.name} <${customer.email}>`,
       `This is follow-up ${followUpCount + 1} of ${settings.maxFollowUps}.`,
@@ -824,7 +824,7 @@ export async function sendFollowUpJob(payload: { conversationId: string; kind: '
     relatedId: String(conversation._id),
     maxTokens: 700,
   })
-  let body = draft.data.body.trim() || draft.data.reply.trim()
+  let body = (draft.data.body || draft.data.reply || '').trim()
   if (!body) return { status: 'empty_draft' }
   if (!/unsubscribe|opt[- ]out/i.test(body)) body = `${body}\n\n${OPT_OUT_FOOTER}`
   const sent = await sendOutboundMessage({ conversation, bodyText: body, purpose: 'followup', agentKey: 'conversation' })
