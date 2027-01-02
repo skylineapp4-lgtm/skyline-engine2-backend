@@ -483,8 +483,10 @@ export function replyHoldReason(text: string): string | null {
       // "not a guarantee") are commitments refused, not made -- strip them
       // before testing so routine replies are not held for disclaiming.
       const affirmative = text
-        .replace(/\b(?:does|do|did|is|are|was|were|can|could|will|would)\s+not\s+(?:\w+\s+){0,2}guarantee\w*/gi, '')
-        .replace(/\b(?:cannot|can't|can not|doesn't|don't|didn't|isn't|aren't|won't|wouldn't|never|no|not)\s+(?:a\s+|any\s+)?guarantee\w*/gi, '')
+        .replace(/\b(?:does|do|did|is|are|was|were|can|could|will|would)\s+not\s+(?:\w+\s+){0,4}guarantee\w*/gi, '')
+        .replace(/\b(?:cannot|can't|can not|doesn't|don't|didn't|isn't|aren't|won't|wouldn't|never|no|not)\s+(?:\w+\s+){0,3}guarantee\w*/gi, '')
+        .replace(/\b(?:rather\s+than|instead\s+of)\s+(?:\w+\s+){0,4}guarantee\w*/gi, '')
+        .replace(/\bnon[-\s]?guarantee\w*/gi, '')
       if (rule.pattern.test(affirmative)) return rule.reason
       continue
     }
