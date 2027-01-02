@@ -272,7 +272,7 @@ export async function startProspectOutreach(
       schema: OutreachDraftSchema,
       relatedType: 'prospect',
       relatedId: String(prospect._id),
-      maxTokens: 900,
+      maxTokens: 4096,
     })
     let body = draft.data.body.trim()
     if (!body) throw new ConfigError('The Conversation Agent returned an empty outreach email')
@@ -478,7 +478,7 @@ export async function handleReplyJob(payload: { messageId: string }): Promise<{ 
     schema: ConversationAnalysisSchema,
     relatedType: 'conversation',
     relatedId: String(conversation._id),
-    maxTokens: 1500,
+    maxTokens: 4096,
   })
   const a = result.data
   conversation.intent = a.intent
