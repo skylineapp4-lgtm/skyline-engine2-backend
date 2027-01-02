@@ -490,7 +490,14 @@ export async function handleReplyJob(payload: { messageId: string }): Promise<{ 
   if (!customer) return { status: 'missing_customer' }
 
   const fromEmail = normalizeEmail(conversation.participantEmail)
-  if (await isSuppressed(fromEmail)) return { status: 'suppressed' }
+  if (await isSuppressed(fromEmail)) {
+    // TEST-mode lab inbox: mirror the outreach test-clear so a lab address suppressed
+    // by an earlier lab case (incl. quote false-positives) can be revived on reply.
+    const labAllowlisted = getMode() === 'test' && emailTestAllowlist().map((a) => a.trim().toLowerCase()).includes(fromEmail)
+    if (!labAllowlisted) return { status: 'suppressed' }
+    await SuppressionRecord.updateMany({ email: fromEmail }, { $set: { active: false } })
+    await audit({ actorType: 'system', actorName: 'test-reset', action: 'suppression.test_cleared', entityType: 'conversation', entityId: String(conversation._id), summary: `Cleared test suppression for allowlisted lab address <${fromEmail}> at reply handling` })
+  }
 
   // Deterministic opt-out detection runs regardless of the AI.
   if (detectOptOut(message.bodyText ?? '')) {
@@ -533,16 +540,17 @@ export async function handleReplyJob(payload: { messageId: string }): Promise<{ 
   conversation.intent = a.intent
   await conversation.save()
 
-  // 1a. AI-detected opt-out (nuanced phrasing the deterministic list misses).
+  // 1a. AI-suspected opt-out: never suppress on AI judgement alone (the actual words
+  // may say the opposite). Hold for CEO review: no reply, no suppression, no follow-up
+  // (status stays waiting_us, which the follow-up guard blocks). CEO suppresses
+  // manually from the customer/chat UI if the words are a real opt-out.
   if (a.optedOut || a.intent === 'opt_out') {
-    await addSuppression(fromEmail, { source: 'customer_reply', reason: 'Opt-out intent detected in customer reply' })
-    conversation.status = 'closed'
-    conversation.followUpStopReason = 'opted_out'
+    await audit({ actorType: 'agent', actorName: 'Conversation Agent', action: 'conversation.optout_suspected', entityType: 'conversation', entityId: String(conversation._id), summary: `AI suspected opt-out for ${fromEmail} (not suppressed - CEO review): ${(message.bodyText ?? '').slice(0, 160)}` })
+    await notifyCeo({ type: 'optout_suspected', priority: 'important', title: 'Possible opt-out needs review', body: `The Conversation Agent classified a reply from ${fromEmail} as opt-out, but the address was NOT suppressed automatically. Open the conversation and check the actual words before acting.`, link: `/ceo/conversations/${conversation._id}`, dedupeKey: `optout-suspected:${message._id}` })
+    conversation.status = 'waiting_us'
     conversation.intent = 'opt_out'
     await conversation.save()
-    if (conversation.prospectId) await Prospect.updateOne({ _id: conversation.prospectId }, { $set: { qualificationStatus: 'opted_out' } })
-    await audit({ actorType: 'agent', actorName: 'Conversation Agent', action: 'outreach.opt_out', entityType: 'conversation', entityId: String(conversation._id), summary: `Opt-out recorded for ${fromEmail}; address suppressed` })
-    return { status: 'opted_out' }
+    return { status: 'opt_out_review' }
   }
 
   // 1. Escalations and complaints go straight to a support case.

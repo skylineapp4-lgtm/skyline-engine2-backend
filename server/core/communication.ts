@@ -3,8 +3,21 @@ export interface OutboundDecision {
   reason: string
 }
 
+function stripQuotedHistory(text: string): string {
+  const keep: string[] = []
+  for (const line of (text ?? '').split('\n')) {
+    const trimmed = line.trim()
+    if (trimmed.startsWith('>')) break
+    if (/^On .+ wrote:$/.test(trimmed)) break
+    if (/^--\s*$/.test(trimmed)) break
+    keep.push(line)
+  }
+  return keep.join('\n')
+}
+
 export function detectOptOut(text: string): boolean {
-  const t = (text ?? '').toLowerCase()
+  const t = stripQuotedHistory(text ?? '').toLowerCase()
+  if (t.trim().length < 80 && /(^|\n)\s*(stop|unsubscribe|opt out|opt-out)\s*\.?\s*(\n|$)/.test(t)) return true
   return [
     'unsubscribe',
     'opt out',
