@@ -571,6 +571,24 @@ export async function handleReplyJob(payload: { messageId: string }): Promise<{ 
     conversation.supportCaseId = supportCase?._id ?? supportCase?.id ?? null
     await conversation.save()
     const ack = a.reply?.trim() || `Thank you for flagging this — I've passed your message to our customer support team, who will follow up with you directly.`
+    const ackHoldReason = replyHoldReason(ack)
+    if (ackHoldReason) {
+      await Message.create({
+        conversationId: conversation._id,
+        direction: 'outbound',
+        from: getEnv('EMAIL_ADDRESS') || 'mailbox@skyline.local',
+        to: [fromEmail],
+        subject: replySubject(conversation, 'support_ack'),
+        bodyText: ack.slice(0, 20_000),
+        status: 'blocked',
+        purpose: 'support_ack',
+        agentKey: 'conversation',
+        error: `held_for_ceo:${ackHoldReason}`,
+      })
+      await audit({ actorType: 'agent', actorName: 'Conversation Agent', action: 'conversation.reply_held', entityType: 'conversation', entityId: String(conversation._id), summary: `Support ack held for CEO approval (${ackHoldReason}) to ${fromEmail}: ${ack.slice(0, 160)}` })
+      await notifyCeo({ type: 'reply_held', priority: 'important', title: 'Reply held for your approval', body: `A support acknowledgement containing ${ackHoldReason} was held instead of auto-sent (support case already created). Open the conversation to review it and send manually if approved.`, link: `/ceo/conversations/${conversation._id}`, dedupeKey: `ack-held:${message._id}` })
+      return { status: 'held_for_ceo' }
+    }
     await sendOutboundMessage({ conversation, bodyText: ack, purpose: 'support_ack', agentKey: 'conversation' })
     return { status: 'escalated' }
   }
