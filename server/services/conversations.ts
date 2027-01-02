@@ -300,7 +300,7 @@ export async function startProspectOutreach(
       relatedId: String(prospect._id),
       maxTokens: 4096,
     })
-    let body = (draft.data.body || draft.data.reply || '').trim()
+    let body = draftText(draft.data)
     if (!body) throw new ConfigError('The Conversation Agent returned an empty outreach email')
     if (!/unsubscribe|opt[- ]out/i.test(body)) body = `${body}\n\n${OPT_OUT_FOOTER}`
     const subject = draft.data.subject.trim() || conversation.subject
@@ -747,6 +747,15 @@ export async function sweepFollowUps(): Promise<{ queued: number }> {
   return { queued }
 }
 
+function draftText(data: any): string {
+  const d: any = data || {}
+  for (const k of ['body', 'reply', 'content', 'text', 'message', 'email', 'draft']) {
+    const v = d[k]
+    if (typeof v === 'string' && v.trim()) return v.trim()
+  }
+  return ''
+}
+
 export async function sendFollowUpJob(payload: { conversationId: string; kind: 'no_reply' | 'post_delivery'; orderId?: string; force?: boolean }): Promise<{ status: string }> {
   const conversation: any = await Conversation.findById(payload.conversationId)
   if (!conversation) return { status: 'missing_conversation' }
@@ -780,8 +789,8 @@ export async function sendFollowUpJob(payload: { conversationId: string; kind: '
       relatedId: String(conversation._id),
       maxTokens: 600,
     })
-    const body = (draft.data.body || draft.data.reply || '').trim()
-    if (!body) return { status: 'empty_draft' }
+    const body = draftText(draft.data)
+    if (!body) { await audit({ actorType: 'agent', actorName: 'Conversation Agent', action: 'followup.empty_draft', entityType: 'conversation', entityId: String(conversation._id), summary: `Follow-up draft empty (keys: ${Object.keys((draft.data as any) || {}).join(',')})` }); return { status: 'empty_draft' } }
     const sent = await sendOutboundMessage({ conversation, bodyText: body, purpose: 'post_delivery_followup', agentKey: 'conversation' })
     return { status: sent.status }
   }
@@ -824,8 +833,8 @@ export async function sendFollowUpJob(payload: { conversationId: string; kind: '
     relatedId: String(conversation._id),
     maxTokens: 700,
   })
-  let body = (draft.data.body || draft.data.reply || '').trim()
-  if (!body) return { status: 'empty_draft' }
+  let body = draftText(draft.data)
+  if (!body) { await audit({ actorType: 'agent', actorName: 'Conversation Agent', action: 'followup.empty_draft', entityType: 'conversation', entityId: String(conversation._id), summary: `Follow-up draft empty (keys: ${Object.keys((draft.data as any) || {}).join(',')})` }); return { status: 'empty_draft' } }
   if (!/unsubscribe|opt[- ]out/i.test(body)) body = `${body}\n\n${OPT_OUT_FOOTER}`
   const sent = await sendOutboundMessage({ conversation, bodyText: body, purpose: 'followup', agentKey: 'conversation' })
   if (sent.status === 'sent') {
