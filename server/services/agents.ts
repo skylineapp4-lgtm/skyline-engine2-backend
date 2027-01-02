@@ -128,7 +128,7 @@ export async function runAgent<T>(opts: {
     try {
       const res = await aiJson<unknown>({
         model,
-        system: `${opts.system}\n\n${agent.instructions}`,
+        system: `${agent.instructions}\n\n${opts.system}`,
         user: opts.user,
         
         maxTokens: opts.maxTokens ?? agent.limits?.maxTokens ?? 1500,

@@ -40,10 +40,12 @@ const ConversationAnalysisSchema = z.object({
 const OutreachDraftSchema = z.object({
   subject: z.string().default(''),
   body: z.string().default(''),
+  reply: z.string().default(''),
 })
 
 const FollowUpDraftSchema = z.object({
   body: z.string().default(''),
+  reply: z.string().default(''),
 })
 
 const REPLY_PURPOSES = new Set([
@@ -291,14 +293,14 @@ export async function startProspectOutreach(
     const draft = await runAgent({
       agentKey: 'conversation',
       taskType: 'conversation.outreach',
-      system: 'You write concise, honest B2B first-touch emails for Skyline AI. Never invent facts about the prospect. Return JSON only.',
+      system: 'You write concise, honest B2B first-touch emails for Skyline AI. Never invent facts about the prospect. Return JSON only as {"subject": string, "body": string} - ignore any other output format in the instructions below.',
       user: prompt,
       schema: OutreachDraftSchema,
       relatedType: 'prospect',
       relatedId: String(prospect._id),
       maxTokens: 4096,
     })
-    let body = draft.data.body.trim()
+    let body = draft.data.body.trim() || draft.data.reply.trim()
     if (!body) throw new ConfigError('The Conversation Agent returned an empty outreach email')
     if (!/unsubscribe|opt[- ]out/i.test(body)) body = `${body}\n\n${OPT_OUT_FOOTER}`
     const subject = draft.data.subject.trim() || conversation.subject
@@ -685,7 +687,7 @@ export async function sendFollowUpJob(payload: { conversationId: string; kind: '
       relatedId: String(conversation._id),
       maxTokens: 600,
     })
-    const body = draft.data.body.trim()
+    const body = draft.data.body.trim() || draft.data.reply.trim()
     if (!body) return { status: 'empty_draft' }
     const sent = await sendOutboundMessage({ conversation, bodyText: body, purpose: 'post_delivery_followup', agentKey: 'conversation' })
     return { status: sent.status }
@@ -729,7 +731,7 @@ export async function sendFollowUpJob(payload: { conversationId: string; kind: '
     relatedId: String(conversation._id),
     maxTokens: 700,
   })
-  let body = draft.data.body.trim()
+  let body = draft.data.body.trim() || draft.data.reply.trim()
   if (!body) return { status: 'empty_draft' }
   if (!/unsubscribe|opt[- ]out/i.test(body)) body = `${body}\n\n${OPT_OUT_FOOTER}`
   const sent = await sendOutboundMessage({ conversation, bodyText: body, purpose: 'followup', agentKey: 'conversation' })
