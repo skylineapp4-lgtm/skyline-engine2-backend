@@ -467,6 +467,20 @@ const ESCALATION_CATEGORY_MAP: Record<string, string> = {
   other: 'other',
 }
 
+const REPLY_HOLD_RULES: Array<{ reason: string; pattern: RegExp }> = [
+  { reason: 'a price/currency amount', pattern: /(\$\s?\d|€\s?\d|£\s?\d|\bUSD\s?\d|\bEUR\s?\d|\b\d+\s?(USD|EUR|GBP)\b)/i },
+  { reason: 'a discount or percentage', pattern: /(\bdiscount\b|\d+\s?%)/i },
+  { reason: 'a guarantee or promise', pattern: /\b(guarantee|guaranteed|we promise|promise to)\b/i },
+  { reason: 'a refund offer', pattern: /\brefund\b/i },
+  { reason: 'legal/contract language', pattern: /(lawsuit|legal action|attorney|solicitor|sign the contract|contract signature)/i },
+  { reason: 'wrong-person handling', pattern: /(wrong person|not the right person|don't handle|do not handle|no longer (work|handle|manage))/i },
+]
+
+function replyHoldReason(text: string): string | null {
+  for (const rule of REPLY_HOLD_RULES) if (rule.pattern.test(text)) return rule.reason
+  return null
+}
+
 export async function handleReplyJob(payload: { messageId: string }): Promise<{ status: string }> {
   const message: any = await Message.findById(payload.messageId).lean()
   if (!message || message.direction !== 'inbound') return { status: 'not_inbound' }
@@ -519,6 +533,18 @@ export async function handleReplyJob(payload: { messageId: string }): Promise<{ 
   conversation.intent = a.intent
   await conversation.save()
 
+  // 1a. AI-detected opt-out (nuanced phrasing the deterministic list misses).
+  if (a.optedOut || a.intent === 'opt_out') {
+    await addSuppression(fromEmail, { source: 'customer_reply', reason: 'Opt-out intent detected in customer reply' })
+    conversation.status = 'closed'
+    conversation.followUpStopReason = 'opted_out'
+    conversation.intent = 'opt_out'
+    await conversation.save()
+    if (conversation.prospectId) await Prospect.updateOne({ _id: conversation.prospectId }, { $set: { qualificationStatus: 'opted_out' } })
+    await audit({ actorType: 'agent', actorName: 'Conversation Agent', action: 'outreach.opt_out', entityType: 'conversation', entityId: String(conversation._id), summary: `Opt-out recorded for ${fromEmail}; address suppressed` })
+    return { status: 'opted_out' }
+  }
+
   // 1. Escalations and complaints go straight to a support case.
   if (a.escalate || a.intent === 'complaint' || a.intent === 'payment_issue') {
     const category = ESCALATION_CATEGORY_MAP[a.escalateCategory ?? 'other'] ?? 'other'
@@ -561,9 +587,30 @@ export async function handleReplyJob(payload: { messageId: string }): Promise<{ 
     if (sample.handled) return { status: `sample:${sample.status}` }
   }
 
-  // 4. Regular reply.
+  // 4. Regular reply - tiered hold: drafts carrying commitment triggers are held
+  // for CEO approval (stored as a blocked message in the thread) instead of auto-sent.
   const reply = a.reply?.trim()
   if (reply) {
+    const holdReason = replyHoldReason(reply)
+    if (holdReason) {
+      await Message.create({
+        conversationId: conversation._id,
+        direction: 'outbound',
+        from: getEnv('EMAIL_ADDRESS') || 'mailbox@skyline.local',
+        to: [fromEmail],
+        subject: replySubject(conversation, 'reply'),
+        bodyText: reply.slice(0, 20_000),
+        status: 'blocked',
+        purpose: 'reply',
+        agentKey: 'conversation',
+        error: `held_for_ceo:${holdReason}`,
+      })
+      await audit({ actorType: 'agent', actorName: 'Conversation Agent', action: 'conversation.reply_held', entityType: 'conversation', entityId: String(conversation._id), summary: `Reply held for CEO approval (${holdReason}) to ${fromEmail}: ${reply.slice(0, 160)}` })
+      await notifyCeo({ type: 'reply_held', priority: 'important', title: 'Reply held for your approval', body: `A reply containing ${holdReason} was held instead of auto-sent. Open the conversation to review it and send manually if approved.`, link: `/ceo/conversations/${conversation._id}`, dedupeKey: `reply-held:${message._id}` })
+      conversation.status = 'waiting_us'
+      await conversation.save()
+      return { status: 'held_for_ceo' }
+    }
     await sendOutboundMessage({ conversation, bodyText: reply, purpose: 'reply', agentKey: 'conversation' })
     return { status: 'replied' }
   }
