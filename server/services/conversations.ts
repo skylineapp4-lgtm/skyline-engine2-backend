@@ -1,6 +1,6 @@
 import { z } from 'zod'
-import { Conversation, Customer, Deal, Message, Order, Prospect, SupportCase } from '../models'
-import { getEnv } from '../config/env'
+import { Conversation, Customer, Deal, Message, Order, Prospect, SupportCase, SuppressionRecord } from '../models'
+import { getEnv, getMode } from '../config/env'
 import { can } from '../core/permissions'
 import { ConflictError, ConfigError, ForbiddenError, NotFoundError, ValidationError } from '../core/errors'
 import { detectOptOut, normalizeEmail } from '../core/communication'
@@ -12,7 +12,7 @@ import { emitEvent } from './events'
 import { enqueue } from './jobs'
 import { getActivePolicyText, getBusinessKnowledge } from './knowledge'
 import { notifyCeo } from './notifications'
-import { addSuppression, deliverOutboundEmail, isSuppressed } from './outbound'
+import { addSuppression, deliverOutboundEmail, emailTestAllowlist, isSuppressed } from './outbound'
 import { getAllSettings, getSetting } from './settings'
 import { createSupportCase, employeeCanAccessCustomer, recordWork } from './support'
 import type { AuthContext } from './auth'
@@ -179,6 +179,15 @@ function startOfUtcDay(): Date {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
 }
 
+async function cleanupUnsentConversation(conversationId: string): Promise<boolean> {
+  const alreadySent = await Message.exists({ conversationId, direction: 'outbound', status: 'sent' })
+  const alreadyReceived = await Message.exists({ conversationId, direction: 'inbound' })
+  if (alreadySent || alreadyReceived) return false
+  await Message.deleteMany({ conversationId })
+  await Conversation.deleteOne({ _id: conversationId })
+  return true
+}
+
 export async function startProspectOutreach(
   prospectId: string,
   opts: { trigger?: string } = {},
@@ -200,12 +209,27 @@ export async function startProspectOutreach(
   const email = normalizeEmail(prospect.contactEmail)
   if (!email) throw new ConflictError('This prospect has no verified contact email. Add a verified contact email first.')
   if (await isSuppressed(email)) {
-    await Prospect.updateOne({ _id: prospect._id }, { $set: { qualificationStatus: 'opted_out', rejectionReason: 'recipient_suppressed' } })
-    throw new ConflictError('This address is on the suppression list and cannot be contacted')
+    const labAllowlisted = getMode() === 'test' && emailTestAllowlist().map((a) => a.trim().toLowerCase()).includes(email)
+    if (!labAllowlisted) {
+      await Prospect.updateOne({ _id: prospect._id }, { $set: { qualificationStatus: 'opted_out', rejectionReason: 'recipient_suppressed' } })
+      throw new ConflictError('This address is on the suppression list and cannot be contacted')
+    }
+    // TEST-mode lab inbox only: an earlier STOP lab case suppressed the CEO's own
+    // allowlisted test address. Clear it (audited) so lab cases can run again.
+    // Real prospect addresses are never on the test allowlist, so this cannot
+    // unsuppress a real recipient.
+    await SuppressionRecord.updateMany({ email }, { $set: { active: false } })
+    await audit({ actorType: 'system', actorName: 'test-reset', action: 'suppression.test_cleared', entityType: 'prospect', entityId: String(prospect._id), summary: `Cleared test suppression for allowlisted lab address <${email}>` })
   }
   const existingConversation = await Conversation.findOne({ prospectId: prospect._id }).lean()
   if (existingConversation) {
-    return { status: 'already_contacted', conversationId: String((existingConversation as any)._id) }
+    // Self-heal: a conversation with no sent outbound and no inbound message is an
+    // orphan from a failed attempt (nothing was ever sent). Remove it and continue;
+    // a real conversation (sent or received mail) still blocks as already_contacted.
+    const healed = await cleanupUnsentConversation(String((existingConversation as any)._id))
+    if (!healed) {
+      return { status: 'already_contacted', conversationId: String((existingConversation as any)._id) }
+    }
   }
   const dailyLimit = Math.max(1, await getSetting('outreachDailyLimit'))
   const sentToday = await Message.countDocuments({ direction: 'outbound', purpose: 'outreach', createdAt: { $gte: startOfUtcDay() } })
@@ -291,11 +315,20 @@ export async function startProspectOutreach(
       await audit({ actorType: 'agent', actorName: 'Conversation Agent', action: 'outreach.sent', entityType: 'prospect', entityId: String(prospect._id), summary: `First-touch email sent to ${prospect.companyName} <${email}>` })
       return { status: 'sent', conversationId: String(conversation._id), messageId: String(result.message?._id) }
     }
+    // Not sent (failed/blocked/suppressed): remove the unsent conversation so this
+    // prospect stays retryable instead of being burned as 'already contacted'.
+    await cleanupUnsentConversation(String(conversation._id))
     await Prospect.updateOne({ _id: prospect._id }, { $set: { qualificationStatus: 'ready_for_conversation' } })
     return { status: result.status, conversationId: String(conversation._id), reason: result.reason }
   } catch (err) {
-    // Leave the prospect in ready_for_conversation if the draft/send failed.
-    await Prospect.updateOne({ _id: prospect._id, qualificationStatus: { $in: ['qualified', 'ready_for_conversation'] } }, { $set: { qualificationStatus: 'ready_for_conversation' } })
+    // Draft/send failed: remove the unsent conversation so the prospect remains
+    // retryable. If mail somehow already went out, mark contacted instead (never resend).
+    const cleaned = await cleanupUnsentConversation(String(conversation._id)).catch(() => false)
+    if (cleaned) {
+      await Prospect.updateOne({ _id: prospect._id, qualificationStatus: { $in: ['qualified', 'ready_for_conversation'] } }, { $set: { qualificationStatus: 'ready_for_conversation' } })
+    } else {
+      await Prospect.updateOne({ _id: prospect._id }, { $set: { qualificationStatus: 'contacted', handedOffAt: new Date(), customerId: customer._id } })
+    }
     throw err
   }
 }
