@@ -747,7 +747,7 @@ export async function sweepFollowUps(): Promise<{ queued: number }> {
   return { queued }
 }
 
-export async function sendFollowUpJob(payload: { conversationId: string; kind: 'no_reply' | 'post_delivery'; orderId?: string }): Promise<{ status: string }> {
+export async function sendFollowUpJob(payload: { conversationId: string; kind: 'no_reply' | 'post_delivery'; orderId?: string; force?: boolean }): Promise<{ status: string }> {
   const conversation: any = await Conversation.findById(payload.conversationId)
   if (!conversation) return { status: 'missing_conversation' }
   const settings = await getAllSettings()
@@ -787,7 +787,7 @@ export async function sendFollowUpJob(payload: { conversationId: string; kind: '
   }
 
   // no_reply follow-up guards
-  if (conversation.status !== 'waiting_customer') return { status: 'not_waiting' }
+  if (!payload.force && conversation.status !== 'waiting_customer') return { status: 'not_waiting' }
   if (conversation.followUpStopReason) return { status: 'stopped' }
   const followUpCount = conversation.followUpCount ?? 0
   if (followUpCount >= settings.maxFollowUps) {
@@ -799,7 +799,7 @@ export async function sendFollowUpJob(payload: { conversationId: string; kind: '
     return { status: 'customer_replied' }
   }
   const intervalMs = Math.max(1, settings.followUpIntervalHours) * 3_600_000
-  if (conversation.lastOutboundAt && Date.now() - new Date(conversation.lastOutboundAt).getTime() < intervalMs) {
+  if (!payload.force && conversation.lastOutboundAt && Date.now() - new Date(conversation.lastOutboundAt).getTime() < intervalMs) {
     return { status: 'too_soon' }
   }
 
@@ -930,7 +930,7 @@ export async function queueManualFollowUp(ctx: AuthContext, conversationId: stri
   if (conversation.status === 'closed') throw new ConflictError('Conversation is closed')
   const job = await enqueue('followup.send', {
     idempotencyKey: `followup:${conversationId}:manual:${Date.now()}`,
-    payload: { conversationId, kind: 'no_reply' },
+    payload: { conversationId, kind: 'no_reply', force: true },
   })
   await audit({ actorType: 'user', actorId: ctx.userId, actorName: ctx.user.name, action: 'followup.queued', entityType: 'conversation', entityId: conversationId, summary: 'Manual follow-up queued' })
   return { jobId: String(job._id) }
