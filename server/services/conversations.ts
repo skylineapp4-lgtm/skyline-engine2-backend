@@ -553,9 +553,15 @@ export async function handleReplyJob(payload: { messageId: string }): Promise<{ 
     return { status: 'opt_out_review' }
   }
 
-  // 1. Escalations and complaints go straight to a support case.
-  if (a.escalate || a.intent === 'complaint' || a.intent === 'payment_issue') {
-    const category = ESCALATION_CATEGORY_MAP[a.escalateCategory ?? 'other'] ?? 'other'
+  // 1. Escalations and complaints go straight to a support case. Commercial
+  //    (requirements/agreement) turns go to Sales unless the escalation is a
+  //    hard support category (refund, payment dispute, complaint, delivery or
+  //    research-quality failure) -- a price ask alone is not a support case.
+  const escalationCategory = ESCALATION_CATEGORY_MAP[a.escalateCategory ?? 'other'] ?? 'other'
+  const hardEscalation = ['refund_request', 'payment_dispute', 'customer_complaint', 'delivery_failure', 'research_quality_issue'].includes(escalationCategory)
+  const commercialIntent = a.intent === 'requirements' || a.intent === 'agreement'
+  if (a.intent === 'complaint' || a.intent === 'payment_issue' || (a.escalate && (hardEscalation || !commercialIntent))) {
+    const category = escalationCategory
     const priority = ['payment_dispute', 'customer_complaint', 'refund_request'].includes(category) ? 'high' : 'normal'
     const supportCase = await createSupportCase({
       category,
