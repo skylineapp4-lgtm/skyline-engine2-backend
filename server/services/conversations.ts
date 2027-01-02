@@ -787,7 +787,7 @@ export async function sendFollowUpJob(payload: { conversationId: string; kind: '
       schema: FollowUpDraftSchema,
       relatedType: 'conversation',
       relatedId: String(conversation._id),
-      maxTokens: 600,
+      maxTokens: 4096,
     })
     const body = draftText(draft.data)
     if (!body) { await audit({ actorType: 'agent', actorName: 'Conversation Agent', action: 'followup.empty_draft', entityType: 'conversation', entityId: String(conversation._id), summary: `Follow-up draft empty (keys: ${Object.keys((draft.data as any) || {}).join(',')})` }); return { status: 'empty_draft' } }
@@ -831,7 +831,7 @@ export async function sendFollowUpJob(payload: { conversationId: string; kind: '
     schema: FollowUpDraftSchema,
     relatedType: 'conversation',
     relatedId: String(conversation._id),
-    maxTokens: 700,
+    maxTokens: 4096,
   })
   let body = draftText(draft.data)
   if (!body) { await audit({ actorType: 'agent', actorName: 'Conversation Agent', action: 'followup.empty_draft', entityType: 'conversation', entityId: String(conversation._id), summary: `Follow-up draft empty (keys: ${Object.keys((draft.data as any) || {}).join(',')})` }); return { status: 'empty_draft' } }
