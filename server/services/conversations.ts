@@ -476,7 +476,7 @@ const REPLY_HOLD_RULES: Array<{ reason: string; pattern: RegExp }> = [
   { reason: 'wrong-person handling', pattern: /(wrong person|not the right person|don't handle|do not handle|no longer (work|handle|manage))/i },
 ]
 
-function replyHoldReason(text: string): string | null {
+export function replyHoldReason(text: string): string | null {
   for (const rule of REPLY_HOLD_RULES) if (rule.pattern.test(text)) return rule.reason
   return null
 }

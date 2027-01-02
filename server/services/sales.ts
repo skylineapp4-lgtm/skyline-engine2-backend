@@ -2,6 +2,7 @@ import { z } from 'zod'
 import { ApprovalRequest, Conversation, Customer, Deal, Message, Order, Package, PriceVersion } from '../models'
 import { ConflictError, NotFoundError, ValidationError } from '../core/errors'
 import { formatMoney } from '../../lib/money'
+import { getEnv } from '../config/env'
 import { runAgent } from './agents'
 import { audit, systemAudit } from './audit'
 import { nextOrderNumber } from './counters'
@@ -438,7 +439,27 @@ async function sendSalesEmail(input: {
   bodyText: string
 }): Promise<any | null> {
   if (!input.bodyText?.trim()) return null
-  const { sendOutboundMessage } = await import('./conversations')
+  const { sendOutboundMessage, replyHoldReason } = await import('./conversations')
+  if (input.purpose === 'sales_reply' || input.purpose === 'custom_quote_pending') {
+    const holdReason = replyHoldReason(input.bodyText)
+    if (holdReason) {
+      await Message.create({
+        conversationId: input.conversation._id,
+        direction: 'outbound',
+        from: getEnv('EMAIL_ADDRESS') || 'mailbox@skyline.local',
+        to: [input.conversation.participantEmail],
+        subject: input.subject || input.conversation.subject || 'Skyline AI',
+        bodyText: input.bodyText.slice(0, 20_000),
+        status: 'blocked',
+        purpose: input.purpose,
+        agentKey: 'sales',
+        error: `held_for_ceo:${holdReason}`,
+      })
+      await audit({ actorType: 'agent', actorName: 'Sales Agent', action: 'conversation.reply_held', entityType: 'conversation', entityId: String(input.conversation._id), summary: `Sales reply held for CEO approval (${holdReason}): ${input.bodyText.slice(0, 160)}` })
+      await notifyCeo({ type: 'reply_held', priority: 'important', title: 'Reply held for your approval', body: `A sales reply containing ${holdReason} was held instead of auto-sent. Open the conversation to review it and send manually if approved.`, link: `/ceo/conversations/${input.conversation._id}`, dedupeKey: `sales-held:${input.conversation._id}:${Date.now()}` })
+      return null
+    }
+  }
   const result = await sendOutboundMessage({
     conversation: input.conversation,
     subject: input.subject,
