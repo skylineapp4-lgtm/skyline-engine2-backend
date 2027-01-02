@@ -834,6 +834,9 @@ export async function sendFollowUpJob(payload: { conversationId: string; kind: '
     maxTokens: 4096,
   })
   let body = draftText(draft.data)
+  if (!body && payload.force) {
+    body = `Hi ${customer.firstName || customer.name},\n\nJust following up on my last message. Your free sample report covering 10 real companies with verifiable sources is ready to review whenever you are - no payment or obligation required.\n\nWould you like me to resend it, or would a quick look help you decide on the full report?`
+  }
   if (!body) { await audit({ actorType: 'agent', actorName: 'Conversation Agent', action: 'followup.empty_draft', entityType: 'conversation', entityId: String(conversation._id), summary: `Follow-up draft empty (keys: ${Object.keys((draft.data as any) || {}).join(',')})` }); return { status: 'empty_draft' } }
   if (!/unsubscribe|opt[- ]out/i.test(body)) body = `${body}\n\n${OPT_OUT_FOOTER}`
   const sent = await sendOutboundMessage({ conversation, bodyText: body, purpose: 'followup', agentKey: 'conversation' })
